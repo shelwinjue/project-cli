@@ -1,0 +1,117 @@
+default:
+  tags:
+    - base-platform-runner
+
+stages:
+  - image
+  - deploy
+
+variables:
+  APP_NAME: ${YOUR_PROJECT_NAME}
+  IMAGE_REPOSITORY: cr.registry.res.cloud.zhejianglab.com/datahub/$APP_NAME
+  K8S_NAMESPACE: frontend
+
+  # Docker-in-Docker 服务地址
+  # DOCKER_HOST: tcp://docker:2375
+  # DOCKER_TLS_CERTDIR: ''
+
+# build_frontend:
+#   stage: build
+#   image: node:22.3.0-alpine
+#   script:
+#     - node --version
+#     - npm config set registry https://registry.npmmirror.com/
+#     - npm install pnpm@10.x -g
+#     - pnpm install --no-frozen-lockfile --registry=https://registry.npmmirror.com/
+#     - npm run build
+#   artifacts:
+#     expire_in: 1 day
+#     paths:
+#       - build/
+#   rules:
+#     - if: '$CI_COMMIT_BRANCH == "dev"'
+#       when: manual
+#     - if: '$CI_COMMIT_BRANCH == "master"'
+#       when: manual
+
+build_and_push_image:
+  stage: image
+  # image: docker:24.0.9-cli
+  # services:
+  #   - name: docker:24.0.9-dind
+  #     variables:
+  #       HEALTHCHECK_TCP_PORT: "2375"
+  # variables:
+  #   DOCKER_HOST: tcp://docker:2375
+  #   DOCKER_TLS_CERTDIR: ""
+  image: cr.registry.res.cloud.zhejianglab.com/dde-test/docker:28_1_1_cli_ca
+  services:
+    - name: cr.registry.res.cloud.zhejianglab.com/dde-test/docker:dind_28_1_1_ca
+      alias: ddca
+      command: ['--tls=false', '--dns', '10.255.9.2']
+  variables:
+    DOCKER_HOST: tcp://ddca:2375
+    FF_NETWORK_PER_BUILD: '1'
+    DOCKER_TLS_VERIFY: ''
+    DOCKER_TLS_CERTDIR: ''
+    DOCKER_CERT_PATH: ''
+  before_script:
+    - docker info
+    - printf '%s' "$ACR_PSWD" | docker login -u "$ACR_USER" --password-stdin cr.registry.res.cloud.zhejianglab.com
+  script:
+    - export IMAGE="$IMAGE_REPOSITORY:${CI_COMMIT_REF_SLUG}-${CI_COMMIT_SHORT_SHA}"
+    - docker build --pull -f deploy/docker/Dockerfile -t "$IMAGE" .
+    - docker push "$IMAGE"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      when: manual
+
+.deploy:
+  stage: deploy
+  image:
+    name: alpine/kubectl:1.35.0
+    entrypoint:
+      - '/bin/sh'
+      - '-c'
+  before_script:
+    # KUBE_CONFIG_* 为 Base64 编码的 kubeconfig 内容
+    - export KUBECONFIG="$CI_PROJECT_DIR/kubeconfig"
+    - printf '%s' "$KUBE_CONFIG_BASE64" | base64 -d > "$KUBECONFIG"
+    - chmod 600 "$KUBECONFIG"
+    - kubectl config current-context
+  script:
+    - export IMAGE="$IMAGE_REPOSITORY:${CI_COMMIT_REF_SLUG}-${CI_COMMIT_SHORT_SHA}"
+
+    # 替换 app.yaml 中的 ${IMAGE} 占位符并发布
+    - |
+      sed "s|\${IMAGE}|${IMAGE}|g" "$MANIFEST_PATH" |
+        kubectl --kubeconfig="$KUBECONFIG" apply -f -
+
+    # 等待 Deployment 滚动发布完成
+    - kubectl --kubeconfig="$KUBECONFIG" --namespace="$K8S_NAMESPACE" rollout status deployment/$APP_NAME --timeout=300s
+
+deploy_dev:
+  extends: .deploy
+  variables:
+    KUBE_CONFIG_BASE64: $KUBE_CONFIG_DEV
+    MANIFEST_PATH: deploy/k8s/manifests-dev/app.yaml
+  environment:
+    name: development
+  needs:
+    - build_and_push_image
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+
+deploy_prod:
+  extends: .deploy
+  variables:
+    KUBE_CONFIG_BASE64: $KUBE_CONFIG_PROD
+    MANIFEST_PATH: deploy/k8s/manifests-prod/app.yaml
+  environment:
+    name: production
+  needs:
+    - build_and_push_image
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
