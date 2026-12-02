@@ -282,6 +282,14 @@ export const initAction = async (name, option) => {
         fsExtra.writeFileSync(viteConfigPath, viteConfigContent);
       }
 
+      // 替换 .gitlab-ci.yml 中的 ${APP_NAME}
+      const gitlabCiPath = `${targetPath}/.gitlab-ci.yml`;
+      if (fsExtra.existsSync(gitlabCiPath)) {
+        let gitlabCiContent = fsExtra.readFileSync(gitlabCiPath, 'utf8');
+        gitlabCiContent = gitlabCiContent.replaceAll('${APP_NAME}', appName);
+        fsExtra.writeFileSync(gitlabCiPath, gitlabCiContent);
+      }
+
       // 替换 deploy 目录下所有文件中的 ${APP_NAME}
       const deployDir = `${targetPath}/deploy`;
       if (fsExtra.existsSync(deployDir)) {
