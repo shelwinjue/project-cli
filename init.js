@@ -8,28 +8,96 @@ import chalk from 'chalk';
 import symbol from 'log-symbols';
 import inquirer from 'inquirer';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { emitKeypressEvents } from 'node:readline';
 import clone from './clone.js';
 import { CODING_AGENTS } from './coding-agents.js';
+import { withRemoteTemplate } from './remote-template.js';
 import {
   createAgentProject,
   parseCodingAgents,
   prepareAgentProject,
+  validateAgentProjectName,
   validateAgentPrefix
 } from './create-agent.js';
 
 const remote = 'https://github.com/shelwinjue/project-cli.git'; // 远端仓库地址
 let branch = 'main';
 const registry = 'https://registry.npmmirror.com'; // npm源
-const currentModuleDirectory = path.dirname(fileURLToPath(import.meta.url));
-const agentTemplateDirectory = path.join(
-  currentModuleDirectory,
-  'templates',
-  'Mastra_Nest_Agent'
-);
+
+async function confirmAgentTargetOverwrite(name) {
+  const cwd = process.cwd();
+  const projectName = name ?? path.basename(path.resolve(cwd));
+  validateAgentProjectName(projectName);
+
+  const initializesCurrentDirectory = name === undefined;
+  const targetDirectory = initializesCurrentDirectory
+    ? path.resolve(cwd)
+    : path.resolve(cwd, name);
+
+  if (!(await fsExtra.pathExists(targetDirectory))) {
+    return async () => {};
+  }
+
+  let entriesToRemove = [];
+  if (initializesCurrentDirectory) {
+    entriesToRemove = (await fsExtra.readdir(targetDirectory)).filter(
+      (entry) => entry !== '.git'
+    );
+    if (entriesToRemove.length === 0) {
+      return async () => {};
+    }
+  }
+
+  const message = initializesCurrentDirectory
+    ? '当前目录不是空目录，继续会删除除 .git 外的现有文件，是否强制覆盖？'
+    : `同路径下已存在名为“${name}”的项目，是否删除并强制覆盖？`;
+  const { overwrite } = await inquirer.prompt([
+    {
+      type: 'confirm',
+      name: 'overwrite',
+      message,
+      default: false
+    }
+  ]);
+
+  if (!overwrite) {
+    console.log(symbol.warning, chalk.yellow('已取消 Agent 项目初始化'));
+    return null;
+  }
+
+  return async () => {
+    if (initializesCurrentDirectory) {
+      const currentEntries = (await fsExtra.readdir(targetDirectory)).filter(
+        (entry) => entry !== '.git'
+      );
+      await Promise.all(
+        currentEntries.map((entry) =>
+          fsExtra.remove(path.join(targetDirectory, entry))
+        )
+      );
+    } else {
+      await fsExtra.remove(targetDirectory);
+    }
+  };
+}
 
 export const initAgentAction = async (name, option) => {
+  const handleExitKey = (_input, key) => {
+    if (key?.name !== 'escape') return;
+    console.log();
+    console.log(symbol.warning, chalk.yellow('已退出 Agent 项目初始化'));
+    process.exit(0);
+  };
+  emitKeypressEvents(process.stdin);
+  process.stdin.on('keypress', handleExitKey);
+
   try {
+    console.log(chalk.dim('提示：初始化过程中可按 Esc 退出'));
+    const overwriteAgentTarget = await confirmAgentTargetOverwrite(name);
+    if (!overwriteAgentTarget) {
+      return;
+    }
+
     let prefix = option.prefix?.trim();
     if (prefix === undefined) {
       const answer = await inquirer.prompt([
@@ -68,14 +136,6 @@ export const initAgentAction = async (name, option) => {
     }
     codingAgent = parseCodingAgents(codingAgent).join(',');
 
-    await prepareAgentProject({
-      cwd: process.cwd(),
-      projectArgument: name,
-      prefix,
-      codingAgent,
-      templateDirectory: agentTemplateDirectory
-    });
-
     let gitUrl = option.gitUrl?.trim();
     if (gitUrl === undefined) {
       const answer = await inquirer.prompt([
@@ -89,14 +149,29 @@ export const initAgentAction = async (name, option) => {
       gitUrl = answer.gitUrl.trim();
     }
 
-    const result = await createAgentProject({
-      cwd: process.cwd(),
-      projectArgument: name,
-      gitUrl,
-      prefix,
-      codingAgent,
-      templateDirectory: agentTemplateDirectory
-    });
+    process.stdin.removeListener('keypress', handleExitKey);
+    const result = await withRemoteTemplate(
+      'Mastra_Nest_Agent',
+      async (templateDirectory) => {
+        await overwriteAgentTarget();
+        await prepareAgentProject({
+          cwd: process.cwd(),
+          projectArgument: name,
+          prefix,
+          codingAgent,
+          templateDirectory
+        });
+
+        return createAgentProject({
+          cwd: process.cwd(),
+          projectArgument: name,
+          gitUrl,
+          prefix,
+          codingAgent,
+          templateDirectory
+        });
+      }
+    );
 
     console.log();
     console.log(symbol.success, chalk.green(`Agent 项目创建完成：${result.targetDirectory}`));
@@ -120,9 +195,16 @@ export const initAgentAction = async (name, option) => {
       );
     }
   } catch (error) {
+    if (error?.name === 'ExitPromptError') {
+      console.log();
+      console.log(symbol.warning, chalk.yellow('已退出 Agent 项目初始化'));
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     console.log(symbol.error, chalk.red(message));
     process.exitCode = 1;
+  } finally {
+    process.stdin.removeListener('keypress', handleExitKey);
   }
 };
 
