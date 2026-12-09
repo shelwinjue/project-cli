@@ -24,7 +24,7 @@ variables:
 
 build_frontend:
   stage: build
-  image: node:22.3.0-alpine
+  image: cr.registry.res.cloud.zhejianglab.com/dde/node:22.23.5-bookworm
   script:
     - node --version
     - npm config set registry https://registry.npmmirror.com/
