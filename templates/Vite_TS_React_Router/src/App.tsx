@@ -10,9 +10,10 @@ import AppRouter from './router';
 
 function App() {
   const [userInfo, setUserInfo] = useAtom(userInfoAtom);
-  console.log('+++ userInfo loading', userInfo?.loading);
+
   useEffect(() => {
-    const loginUrl = `${window.location.origin}/login?redirectUrl=${encodeURIComponent(`${window.location.href}}`)}`;
+    // vite.config.ts 中配置了接口代理，注意区分接口代理的是线上环境还是测试环境，确保一致
+    const loginUrl = `https://open-sci-datahub.zero2x.org/login?redirectUrl=${encodeURIComponent(`${window.location.href}`)}`;
     if (localStorage.getItem('token')) {
       getUserInfo()
         .then((res) => {
@@ -51,8 +52,7 @@ function App() {
     >
       <AntdApp>
         {/* 强登录逻辑 */}
-        {/* {userInfo?.data?.userId && <AppRouter />} */}
-        <AppRouter />
+        {userInfo?.data?.userId && <AppRouter />}
       </AntdApp>
     </ConfigProvider>
   );
