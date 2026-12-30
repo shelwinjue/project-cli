@@ -1,12 +1,16 @@
 # 使用
 
-通过project-cli命令，快速创建项目
+通过project-cli命令，快速初始化项目
 
-# 常用命令
+## web项目初始化步骤
 
-`npx @zjlab-fe/project-cli create .`: 初始化当前文件夹
 
-`npx @zjlab-fe/project-cli create frontend`: 创建文件夹frontend，并初始化
+1. 创建远程空仓库，获取仓库地址
+2. 本地，git clone 仓库地址
+3. 进入代码目录，执行`npx @zjlab-fe/project-cli create .`
+4. 选择项目模板 Vite + TS + React + React Router，然后等待安装即可
+
+
 
 ## 创建 Agent 项目
 

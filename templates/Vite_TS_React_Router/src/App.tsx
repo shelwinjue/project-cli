@@ -35,7 +35,7 @@ function App() {
         });
     } else {
       // 自行处理登录逻辑，比如跳转到登录页
-      // window.location.href = loginUrl;
+      window.location.href = loginUrl;
     }
   }, []);
 
