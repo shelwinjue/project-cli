@@ -2,13 +2,16 @@
 
 通过project-cli命令，快速初始化项目
 
-## web项目初始化步骤
+## web项目
 
 
 1. 创建远程空仓库，获取仓库地址
 2. 本地，git clone 仓库地址
-3. 进入代码目录，执行`npx @zjlab-fe/project-cli create .`
-4. 选择项目模板 Vite + TS + React + React Router，然后等待安装即可
+3. 进入代码目录，执行 `npx @zjlab-fe/project-cli create .`
+4. Need to install the following packages: @zjlab-fe/project-cli@x.x.x 直接回车
+5. 输入部署应用的名称
+6. 输入远程git仓库地址
+7. 选择项目模板 Vite + TS + React + React Router，然后等待安装即可
 
 
 
